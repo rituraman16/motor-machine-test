@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Complex Reaction Time Test</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            font-family: Arial, sans-serif;
+            background-color: #f0f0f0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            overflow: hidden;
+        }
+
+        #game-container {
+            width: 100vw;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            background-color: black;
+            transition: background-color 0.1s ease;
+        }
+
+        #ui-layer {
+            position: absolute;
+            text-align: center;
+            color: white;
+            background: rgba(0, 0, 0, 0.8);
+            padding: 40px;
+            border-radius: 10px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.5);
+            max-width: 500px; /* Added to keep text readable */
+        }
+
+        h1 { margin-top: 0; }
+        
+        input[type="text"] {
+            padding: 10px;
+            font-size: 16px;
+            margin-top: 15px;
+            margin-bottom: 5px;
+            border-radius: 5px;
+            border: none;
+            width: 80%;
+            max-width: 300px;
+            text-align: center;
+        }
+
+        button {
+            padding: 15px 30px;
+            font-size: 20px;
+            cursor: pointer;
+            background-color: #4CAF50;
+            color: white;
+            border: none;
+            border-radius: 5px;
+            margin-top: 20px;
+            width: 100%;
+            max-width: 300px;
+        }
+
+        button:hover { background-color: #45a049; }
+
+        .hidden { display: none !important; }
+
+        #results-table {
+            margin-top: 20px;
+            width: 100%;
+            border-collapse: collapse;
+            color: white;
+        }
+
+        #results-table th, #results-table td {
+            border: 1px solid #ddd;
+            padding: 8px;
+            text-align: center;
+        }
+
+        .instructions {
+            text-align: left;
+            margin-bottom: 20px;
+            line-height: 1.6;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="game-container"></div>
+
+    <div id="ui-layer">
+        <div id="start-screen">
+            <h1>Reaction Time Test</h1>
+            <div class="instructions">
+                <ul>
+                    <li>The screen will turn <b>Black</b>.</li>
+                    <li>Press and <b>HOLD</b> the <b>'L'</b> key.</li>
+                    <li>Keep holding 'L' until a color appears (Red, Blue, Green, or Yellow).</li>
+                    <li>Once a color appears, release 'L' and quickly press the corresponding key:
+                        <br><b>R</b> = Red | <b>B</b> = Blue | <b>G</b> = Green | <b>Y</b> = Yellow
+                    </li>
+                    <li>If you press the wrong key or release 'L' too early, the test ends!</li>
+                </ul>
+            </div>
+            
+            <input type="text" id="candidate-name" placeholder="Enter Candidate Name" autocomplete="off">
+            <br>
+            <button onclick="startTest()">Start Test (1 Minute)</button>
+        </div>
+
+        <div id="result-screen" class="hidden">
+            <h1 id="result-title">Test Complete</h1>
+            <p id="result-summary"></p>
+            <div style="max-height: 250px; overflow-y: auto;">
+                <table id="results-table">
+                    <thead>
+                        <tr>
+                            <th>#</th>
+                            <th>Color</th>
+                            <th>Reaction Time (ms)</th>
+                        </tr>
+                    </thead>
+                    <tbody id="results-body"></tbody>
+                </table>
+            </div>
+            <button onclick="resetTest()">Try Again</button>
+        </div>
+    </div>
+
+    <script>
+        // --- State Variables ---
+        let gameState = 'IDLE'; // IDLE, WAITING_FOR_L, HOLDING_L, WAITING_FOR_RESPONSE
+        let currentColor = '';
+        let stimulusTime = 0;
+        let testTimeout = null;
+        let colorTimeout = null;
+        let responses = [];
+        let isHoldingL = false;
+        let candidateName = ""; // Variable to store the name
+
+        const TOTAL_TIME_MS = 60000; // 1 minute
+        const MIN_DELAY = 500; // 0.5 seconds
+        const MAX_DELAY = 1000; // 1.0 seconds
+
+        // DOM Elements
+        const container = document.getElementById('game-container');
+        const uiLayer = document.getElementById('ui-layer');
+        const startScreen = document.getElementById('start-screen');
+        const resultScreen = document.getElementById('result-screen');
+        const resultTitle = document.getElementById('result-title');
+        const resultSummary = document.getElementById('result-summary');
+        const resultsBody = document.getElementById('results-body');
+        const nameInput = document.getElementById('candidate-name');
+
+        const colorMap = {
+            'r': 'red',
+            'b': 'blue',
+            'g': 'green',
+            'y': 'yellow'
+        };
+
+        const colors = ['red', 'blue', 'green', 'yellow'];
+
+        // --- Core Logic ---
+
+        function startTest() {
+            // Validate that a name was entered
+            const enteredName = nameInput.value.trim();
+            if (!enteredName) {
+                alert("Please enter the candidate's name before starting the test.");
+                nameInput.focus();
+                return;
+            }
+            
+            candidateName = enteredName; // Store the name
+            
+            startScreen.classList.add('hidden');
+            uiLayer.classList.add('hidden');
+            
+            responses = [];
+            isHoldingL = false;
+            
+            // Start the 1-minute timer
+            testTimeout = setTimeout(() => endTest("Time's up!"), TOTAL_TIME_MS);
+            
+            setBlackScreen();
+        }
+
+        function setBlackScreen() {
+            container.style.backgroundColor = 'black';
+            gameState = 'WAITING_FOR_L';
+        }
+
+        function triggerNextColor() {
+            // Pick a random color
+            currentColor = colors[Math.floor(Math.random() * colors.length)];
+            container.style.backgroundColor = currentColor;
+            stimulusTime = Date.now();
+            gameState = 'WAITING_FOR_RESPONSE';
+        }
+
+        function endTest(reason) {
+            clearTimeout(testTimeout);
+            clearTimeout(colorTimeout);
+            gameState = 'IDLE';
+            container.style.backgroundColor = 'black';
+            
+            uiLayer.classList.remove('hidden');
+            resultScreen.classList.remove('hidden');
+            
+            resultTitle.innerText = reason === "Time's up!" ? "Test Complete!" : "Test Failed";
+            
+            // Calculate metrics
+            let avgTime = 0;
+            if (responses.length > 0) {
+                const total = responses.reduce((acc, curr) => acc + curr.time, 0);
+                avgTime = (total / responses.length).toFixed(2);
+            }
+
+            // Updated summary to include candidate name
+            resultSummary.innerHTML = `
+                <strong style="font-size: 1.2em; color: #4CAF50;">Candidate: ${candidateName}</strong><br><br>
+                <strong>Reason:</strong> ${reason}<br>
+                <strong>Total Valid Responses:</strong> ${responses.length}<br>
+                <strong>Average Reaction Time:</strong> ${avgTime > 0 ? avgTime + ' ms' : 'N/A'}
+            `;
+
+            // Populate table
+            resultsBody.innerHTML = '';
+            responses.forEach((res, index) => {
+                const row = `<tr>
+                    <td>${index + 1}</td>
+                    <td style="text-transform: capitalize; color: ${res.color}; font-weight: bold;">${res.color}</td>
+                    <td>${res.time}</td>
+                </tr>`;
+                resultsBody.innerHTML += row;
+            });
+        }
+
+        function resetTest() {
+            resultScreen.classList.add('hidden');
+            startScreen.classList.remove('hidden');
+            // Keep the name in the input box for convenience, or you can clear it with: nameInput.value = "";
+        }
+
+        // --- Event Listeners ---
+
+        document.addEventListener('keydown', (e) => {
+            // Ignore keystrokes if we are interacting with the input field
+            if (document.activeElement === nameInput) return;
+            
+            if (e.repeat) return; // Ignore key holds repeating
+            
+            const key = e.key.toLowerCase();
+
+            if (gameState === 'WAITING_FOR_L') {
+                if (key === 'l') {
+                    isHoldingL = true;
+                    gameState = 'HOLDING_L';
+                    // Schedule next color to appear
+                    const delay = Math.floor(Math.random() * (MAX_DELAY - MIN_DELAY + 1)) + MIN_DELAY;
+                    colorTimeout = setTimeout(triggerNextColor, delay);
+                } else {
+                    endTest(`Wrong key pressed. Expected 'L', got '${key.toUpperCase()}'.`);
+                }
+            } 
+            else if (gameState === 'WAITING_FOR_RESPONSE') {
+                // If they press the correct color key
+                if (colorMap[key] === currentColor) {
+                    const reactionTime = Date.now() - stimulusTime;
+                    responses.push({ color: currentColor, time: reactionTime });
+                    setBlackScreen(); // Go back to black screen
+                } else if (key !== 'l') { 
+                    // Fail if they pressed the wrong key entirely
+                    endTest(`Wrong key pressed. Expected '${Object.keys(colorMap).find(k => colorMap[k] === currentColor).toUpperCase()}', got '${key.toUpperCase()}'.`);
+                }
+            }
+        });
+
+        document.addEventListener('keyup', (e) => {
+            // Ignore keystrokes if we are interacting with the input field
+            if (document.activeElement === nameInput) return;
+
+            const key = e.key.toLowerCase();
+            
+            if (key === 'l') {
+                isHoldingL = false;
+                
+                // If they let go of 'L' before the color appears, they fail.
+                if (gameState === 'HOLDING_L') {
+                    endTest("You released 'L' too early!");
+                }
+            }
+        });
+
+    </script>
+</body>
+</html>
